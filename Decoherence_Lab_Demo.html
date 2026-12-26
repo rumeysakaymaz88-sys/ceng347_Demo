@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bell state decoherence lab</title>
+<meta name="claude:search" content="An interactive quantum simulator of two entangled qubits under noise. Pick a Bell state and a noise channel, drag the strength or let time pass, and watch entanglement fade or die suddenly. It shows the density matrix in 3D, curves, a phase map and a virtual measurement experiment.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700;800&family=STIX+Two+Text:wght@500;700&display=swap">
+<style>
+/* Layout: the two qubits and their live readouts first; instruments in a 2-column grid below. */
+:root{color-scheme:dark;--bg:#0E1324;--panel:#151C33;--raise:#1D2542;--line:#2A355C;--ink:#EEF1F8;--soft:#B4BDD6;--mute:#8590B3;
+--ad:#F0954A;--pd:#2FC4AE;--dep:#5B9BFF;--mc:#3987E5;--mf:#C98500;--mp:#D55181;--dead:#FF6B81;--ok:#4FD6A6;
+--display:"STIX Two Text",Cambria,Georgia,serif;--body:Manrope,"Segoe UI",Arial,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 15px/1.5 var(--body);font-variant-numeric:tabular-nums}
+.wrap{max-width:1180px;margin:0 auto;padding:20px 16px 48px}
+h1,h2{font-family:var(--display);font-weight:700;margin:0;text-wrap:balance}
+h1{font-size:clamp(28px,4vw,42px);line-height:1.1}
+h2{font-size:21px}
+p{margin:0}
+.soft{color:var(--soft)}.small{font-size:13px;color:var(--mute)}
+button{font:700 14px var(--body);color:var(--ink);background:var(--raise);border:1px solid var(--line);border-radius:8px;padding:8px 14px;cursor:pointer}
+button:hover{border-color:var(--mute)}
+button:focus-visible,input:focus-visible,canvas:focus-visible,svg:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;min-width:0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+header{display:flex;flex-wrap:wrap;gap:16px 32px;align-items:flex-end;justify-content:space-between;margin-bottom:18px}
+header p{max-width:60ch;margin-top:6px}
+.demos{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.controls{display:flex;flex-wrap:wrap;gap:12px 28px;margin-bottom:12px}
+.group{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.group>span{color:var(--mute);font-size:13px;margin-right:4px}
+.group.states button{font-family:var(--display);font-size:17px;min-width:58px;padding:5px 10px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px}
+#note{margin:0 0 12px;padding:10px 14px;border-left:3px solid var(--ok);background:var(--panel);border-radius:0 8px 8px 0}
+#note[hidden]{display:none}
+</style>
+<header>
+  <div>
+    <h1>Bell state decoherence lab</h1>
+    <p class="soft">Two entangled qubits, each with its own noisy environment. Add noise and watch what happens to the link between them.</p>
+  </div>
+  <div class="demos" role="group" aria-label="Guided demos">
+    <span class="small">Guided demos</span>
+    <button id="demo1">Sudden death</button>
+    <button id="demo2">Fidelity trap</button>
+    <button id="demo3">Two noises together</button>
+  </div>
+</header>
+<p id="note" hidden aria-live="polite"></p>
+<div class="controls">
+  <div class="group states" role="group" aria-label="Initial Bell state" id="states"><span>Initial state</span></div>
+  <div class="group" role="group" aria-label="Noise channel" id="channels"><span>Noise</span></div>
+</div>
+
+<style>
+.hero{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;margin-bottom:14px}
+.stagebox{padding:0;overflow:hidden;display:flex;flex-direction:column}
+#stage{width:100%;height:360px;display:block}
+.drive{border-top:1px solid var(--line);padding:14px 18px;display:flex;flex-direction:column;gap:10px}
+.slider{display:grid;grid-template-columns:170px minmax(0,1fr) 52px;gap:12px;align-items:center}
+.slider[hidden]{display:none}
+.slider output{text-align:right;font-weight:800}
+input[type=range]{width:100%;accent-color:var(--ink)}
+.timerow{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+.readout{display:flex;flex-direction:column;gap:14px}
+#bigC{font:700 76px/1 var(--display)}
+.meter{height:8px;background:var(--raise);border-radius:4px;overflow:hidden}
+.meter i{display:block;height:100%;border-radius:4px}
+.mrow{display:flex;justify-content:space-between;margin-bottom:4px}
+#status{font-weight:800;padding:8px 12px;border-radius:8px;border:1px solid currentColor}
+#formula{font-family:var(--display);font-size:18px;border-top:1px solid var(--line);padding-top:12px}
+@media (max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}#stage{height:280px}.slider{grid-template-columns:minmax(0,1fr) 52px}.slider label{grid-column:1/-1}}
+</style>
+<div class="hero">
+  <div class="panel stagebox">
+    <canvas id="stage" role="img" aria-label="Two qubits joined by an entanglement link"></canvas>
+    <div class="drive">
+      <div class="slider" id="row-g"><label for="g">Amplitude damping γ</label><input type="range" id="g" min="0" max="1" step="0.001"><output id="og"></output></div>
+      <div class="slider" id="row-l"><label for="l">Phase damping λ</label><input type="range" id="l" min="0" max="1" step="0.001"><output id="ol"></output></div>
+      <div class="slider" id="row-p"><label for="p">Depolarizing p</label><input type="range" id="p" min="0" max="1" step="0.001"><output id="op"></output></div>
+      <div class="timerow">
+        <button id="play">Let time pass</button>
+        <button id="reset">Remove noise</button>
+        <span id="clock" class="soft"></span>
+      </div>
+      <div class="slider" id="row-t1"><label for="t1">Relaxation time T₁</label><input type="range" id="t1" min="0.3" max="3" step="0.1"><output id="ot1"></output></div>
+      <div class="slider" id="row-tp"><label for="tp">Dephasing time T<sub>φ</sub></label><input type="range" id="tp" min="0.3" max="3" step="0.1"><output id="otp"></output></div>
+    </div>
+  </div>
+  <aside class="panel readout" aria-live="off">
+    <div>
+      <div class="soft">Concurrence (entanglement)</div>
+      <div id="bigC">1.000</div>
+      <div class="meter"><i id="mC" style="background:var(--mc)"></i></div>
+    </div>
+    <div><div class="mrow"><span class="soft">Fidelity to start</span><b id="vF"></b></div><div class="meter"><i id="mF" style="background:var(--mf)"></i></div></div>
+    <div><div class="mrow"><span class="soft">Purity</span><b id="vP"></b></div><div class="meter"><i id="mP" style="background:var(--mp)"></i></div></div>
+    <div><div class="mrow"><span class="soft">Bell test value S</span><b id="vS"></b></div><div class="small" id="sNote"></div></div>
+    <div id="status" role="status"></div>
+    <div id="formula"></div>
+  </aside>
+</div>
+
+<style>
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.grid .panel>p{margin:4px 0 10px}
+#city{width:100%;height:340px;display:block;cursor:grab;touch-action:none}
+#chart{width:100%;height:300px;display:block;cursor:crosshair;touch-action:none}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--soft)}
+.legend i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px}
+.mapwrap{max-width:380px;margin:0 auto}
+#map{width:100%;aspect-ratio:1;display:block;cursor:crosshair;touch-action:none}
+.hist{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;height:210px;margin:14px 0 6px}
+.bar{display:flex;flex-direction:column;justify-content:flex-end;text-align:center;min-width:0}
+.bar .col{position:relative;flex:1;border-bottom:1px solid var(--mute)}
+.bar .fill{position:absolute;left:12%;right:12%;bottom:0;background:var(--mc);border-radius:4px 4px 0 0}
+.bar .th{position:absolute;left:4%;right:4%;height:2px;background:var(--ink)}
+.bar b{font-family:var(--display);font-size:17px;margin-top:4px}
+@media (max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+</style>
+<div class="grid">
+  <section class="panel">
+    <h2>Density matrix ρ</h2>
+    <p class="small">Bars off the diagonal are the coherences. Drag to rotate. Blue is positive, pink is negative.</p>
+    <canvas id="city" tabindex="0" role="img" aria-label="3D bar chart of the density matrix"></canvas>
+  </section>
+  <section class="panel">
+    <h2 id="chartTitle">Against noise strength</h2>
+    <p class="small">Click or drag on the chart to set the noise.</p>
+    <div class="legend"><span><i style="background:var(--mc)"></i>Concurrence</span><span><i style="background:var(--mf)"></i>Fidelity</span><span><i style="background:var(--mp)"></i>Purity</span></div>
+    <svg id="chart" tabindex="0" role="img" aria-label="Concurrence, fidelity and purity against noise strength"></svg>
+  </section>
+  <section class="panel">
+    <h2>Phase map: both dampings</h2>
+    <p class="small">Concurrence for every (γ, λ) pair. Red means exactly zero. Click to move there.</p>
+    <div class="mapwrap"><canvas id="map" tabindex="0" role="img" aria-label="Heatmap of concurrence over gamma and lambda"></canvas></div>
+  </section>
+  <section class="panel">
+    <h2>Virtual measurement</h2>
+    <p class="small">Measure both qubits many times. White lines are the exact probabilities.</p>
+    <div class="group" role="group" aria-label="Measurement basis">
+      <button id="bz" aria-pressed="true">Z basis</button>
+      <button id="bx" aria-pressed="false">X basis</button>
+      <button id="shoot">Measure 1,000 pairs again</button>
+    </div>
+    <div class="hist" id="hist"></div>
+    <p id="corr" class="soft"></p>
+  </section>
+</div>
+
+<style>
+footer{margin-top:20px;max-width:80ch}
+footer p{margin-bottom:6px}
+</style>
+<footer class="small">
+  <p>Model: identical, independent, memoryless noise on each qubit. Every number is computed in your browser from the Kraus operators of the three channels, the same definitions as the CENG 347 project's Python/QuTiP code.</p>
+  <p>Time mode uses γ = 1 − e<sup>−t/T₁</sup> and λ = 1 − e<sup>−t/T<sub>φ</sub></sup> (p = 1 − e<sup>−t</sup> for depolarizing). The Bell test value S is an extra beyond the project: S &gt; 2 violates the CHSH inequality.</p>
+</footer>
+</div>
+
+<script>
+/*CORE*/
+const QC = (() => {
+  const S = Math.SQRT1_2;
+  const KET = { 'Phi+':[S,0,0,S], 'Phi-':[S,0,0,-S], 'Psi+':[0,S,S,0], 'Psi-':[0,S,-S,0] };
+  const bell = n => { const v = KET[n], r = new Array(16); for (let i=0;i<4;i++) for (let j=0;j<4;j++) r[4*i+j] = v[i]*v[j]; return r; };
+  // 2x2 operators as [a00,a01,a10,a11]. Y is written as its real form; the global phase cancels in K ρ K†.
+  const ad = g => [[1,0,0,Math.sqrt(1-g)], [0,Math.sqrt(g),0,0]];
+  const pd = l => { const a=Math.sqrt(1-l), b=Math.sqrt(l); return [[a,0,0,a], [b,0,0,0], [0,0,0,b]]; };
+  const dep = p => { const a=Math.sqrt(1-0.75*p), b=Math.sqrt(0.25*p); return [[a,0,0,a], [0,b,b,0], [0,-b,b,0], [b,0,0,-b]]; };
+  const kron = (a,b) => { const k = new Array(16); for (let i=0;i<4;i++) for (let j=0;j<4;j++) k[4*i+j] = a[2*(i>>1)+(j>>1)] * b[2*(i&1)+(j&1)]; return k; };
+  const apply = (rho, ops) => {
+    const out = new Array(16).fill(0), tmp = new Array(16);
+    for (const a of ops) for (const b of ops) {
+      const K = kron(a,b);
+      for (let i=0;i<4;i++) for (let j=0;j<4;j++) { let s=0; for (let m=0;m<4;m++) s += K[4*i+m]*rho[4*m+j]; tmp[4*i+j]=s; }
+      for (let i=0;i<4;i++) for (let j=0;j<4;j++) { let s=0; for (let m=0;m<4;m++) s += tmp[4*i+m]*K[4*j+m]; out[4*i+j]+=s; }
+    }
+    return out;
+  };
+  const evolve = (state, ch, g, l, p) => {
+    const r = bell(state);
+    if (ch==='AD') return apply(r, ad(g));
+    if (ch==='PD') return apply(r, pd(l));
+    if (ch==='DEP') return apply(r, dep(p));
+    return apply(apply(r, ad(g)), pd(l));
+  };
+  // All states here are X states, so this closed form equals Wootters' concurrence.
+  const concurrence = r => {
+    const c = 2*Math.max(0, Math.abs(r[3]) - Math.sqrt(Math.max(0, r[5]*r[10])), Math.abs(r[6]) - Math.sqrt(Math.max(0, r[0]*r[15])));
+    return c < 1e-12 ? 0 : Math.min(1, c);
+  };
+  const metrics = (r, state) => {
+    const r0 = bell(state); let F=0, P=0;
+    for (let k=0;k<16;k++) { F += r0[k]*r[k]; P += r[k]*r[k]; }
+    const xx = 2*(r[3]+r[6]), yy = 2*(r[6]-r[3]), zz = r[0]-r[5]-r[10]+r[15];
+    const sq = [xx*xx, yy*yy, zz*zz].sort((a,b)=>b-a);
+    return { C: concurrence(r), F, P, S: 2*Math.sqrt(sq[0]+sq[1]), z: r[0]+r[5]-r[10]-r[15] };
+  };
+  return { bell, evolve, concurrence, metrics };
+})();
+/*ENDCORE*/
+</script>
+
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const STATES = { 'Phi+':'Φ⁺', 'Phi-':'Φ⁻', 'Psi+':'Ψ⁺', 'Psi-':'Ψ⁻' };
+const CH = { AD:['Amplitude damping','var(--ad)'], PD:['Phase damping','var(--pd)'], DEP:['Depolarizing','var(--dep)'], BOTH:['Amplitude + phase','linear-gradient(90deg,var(--ad) 50%,var(--pd) 50%)'] };
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let s = { state:'Phi+', ch:'DEP', g:0.3, l:0.2, p:0.2, t1:1, tp:1, az:-0.62, basis:'Z' };
+let t = 0, playing = false, rho, m;
+
+/* ---------- controls ---------- */
+for (const [k,v] of Object.entries(STATES)) {
+  const b = document.createElement('button'); b.textContent = '|'+v+'⟩'; b.dataset.state = k;
+  b.onclick = () => { s.state = k; update(); }; $('states').appendChild(b);
+}
+for (const [k,[name,col]] of Object.entries(CH)) {
+  const b = document.createElement('button'); b.dataset.ch = k;
+  b.innerHTML = '<span class="dot" style="background:'+col+'"></span>'+name;
+  b.onclick = () => { s.ch = k; stop(); t = 0; update(); }; $('channels').appendChild(b);
+}
+for (const id of ['g','l','p','t1','tp']) $(id).addEventListener('input', e => {
+  s[id] = +e.target.value;
+  if (id==='t1' || id==='tp') { if (t>0) fromTime(); } else { stop(); t = 0; }
+  update();
+});
+function stop(){ playing = false; $('play').textContent = 'Let time pass'; }
+function fromTime(){
+  if (s.ch==='AD') s.g = 1-Math.exp(-t);
+  else if (s.ch==='PD') s.l = 1-Math.exp(-t);
+  else if (s.ch==='DEP') s.p = 1-Math.exp(-t);
+  else { s.g = 1-Math.exp(-t/s.t1); s.l = 1-Math.exp(-t/s.tp); }
+}
+function play(){ if (t>=4 || t===0) t = 0.0001; playing = true; $('play').textContent = 'Pause'; fromTime(); update(); }
+$('play').onclick = () => { if (playing) { stop(); } else play(); };
+$('reset').onclick = () => { stop(); t = 0; s.g = s.l = s.p = 0; update(); };
+function demo(cfg, text, run){ stop(); t = 0; Object.assign(s, cfg); $('note').textContent = text; $('note').hidden = false; if (run) play(); else update(); }
+$('demo1').onclick = () => demo({state:'Phi+',ch:'DEP',p:0}, 'Depolarizing noise: the link between the qubits breaks at p ≈ 0.423, long before the noise is complete.', true);
+$('demo2').onclick = () => demo({state:'Phi+',ch:'AD',g:0.5}, 'At γ = 0.5, |Φ⁺⟩ has fidelity 0.625 but concurrence 0.25. Now click |Ψ⁺⟩: fidelity drops to 0.5 while concurrence doubles.', false);
+$('demo3').onclick = () => demo({state:'Phi+',ch:'BOTH',g:0,l:0,t1:1,tp:1}, 'Neither damping alone kills entanglement early. Together they do, at γ = (1 − λ)². Then try the same with |Ψ⁺⟩.', true);
+$('bz').onclick = () => { s.basis='Z'; update(); };
+$('bx').onclick = () => { s.basis='X'; update(); };
+$('shoot').onclick = () => sample();
+
+/* ---------- theory ---------- */
+function theory(){
+  const phi = s.state.startsWith('Phi');
+  if (s.ch==='AD') return phi ? 'C = (1 − γ)²<br>F = 1 − γ + γ²/2' : 'C = 1 − γ<br>F = 1 − γ';
+  if (s.ch==='PD') return 'C = (1 − λ)²<br>F = [1 + (1 − λ)²] / 2';
+  if (s.ch==='DEP') return 'C = max{0, [3(1 − p)² − 1] / 2}<br>F = [1 + 3(1 − p)²] / 4';
+  return phi ? 'C = (1 − γ) · max{0, (1 − λ)² − γ}' : 'C = (1 − γ)(1 − λ)²';
+}
+function esdTime(){
+  if (s.ch==='DEP') return Math.log(Math.sqrt(3));
+  if (s.ch==='BOTH' && s.state.startsWith('Phi')) {
+    let lo=0, hi=50; for (let i=0;i<60;i++){ const x=(lo+hi)/2; if (1-Math.exp(-x/s.t1) < Math.exp(-2*x/s.tp)) lo=x; else hi=x; } return lo;
+  }
+  return null;
+}
+
+/* ---------- readouts ---------- */
+function readouts(){
+  $('bigC').textContent = m.C.toFixed(3);
+  $('mC').style.width = (m.C*100)+'%'; $('mF').style.width = (m.F*100)+'%'; $('mP').style.width = (m.P*100)+'%';
+  $('vF').textContent = m.F.toFixed(3); $('vP').textContent = m.P.toFixed(3); $('vS').textContent = m.S.toFixed(3);
+  $('sNote').textContent = m.S > 2.000001 ? 'Above 2: still violates the Bell inequality' : (m.C>0 ? 'Not above 2, yet still entangled' : 'Not above 2: no Bell violation');
+  const full = (s.ch==='AD'&&s.g>=0.9995)||(s.ch==='PD'&&s.l>=0.9995)||(s.ch==='DEP'&&s.p>=0.9995)||(s.ch==='BOTH'&&(s.g>=0.9995||s.l>=0.9995));
+  const st = $('status');
+  if (m.C>0) { st.textContent = 'Entangled'; st.style.color = 'var(--ok)'; }
+  else { st.textContent = full ? 'Entanglement gone at full noise' : 'Sudden death: entanglement is zero'; st.style.color = 'var(--dead)'; }
+  $('formula').innerHTML = theory();
+  const te = esdTime();
+  $('clock').textContent = (t>0 ? 'time t = '+t.toFixed(2) : '') + (te!==null ? (t>0?', ':'')+'sudden death at t = '+te.toFixed(2) : '');
+}
+function controls(){
+  document.querySelectorAll('[data-state]').forEach(b => b.setAttribute('aria-pressed', b.dataset.state===s.state));
+  document.querySelectorAll('[data-ch]').forEach(b => b.setAttribute('aria-pressed', b.dataset.ch===s.ch));
+  for (const [id,o] of [['g','og'],['l','ol'],['p','op'],['t1','ot1'],['tp','otp']]) { $(id).value = s[id]; $(o).textContent = s[id].toFixed(id[0]==='t'?1:3); }
+  $('row-g').hidden = !(s.ch==='AD'||s.ch==='BOTH');
+  $('row-l').hidden = !(s.ch==='PD'||s.ch==='BOTH');
+  $('row-p').hidden = s.ch!=='DEP';
+  $('row-t1').hidden = $('row-tp').hidden = s.ch!=='BOTH';
+  $('bz').setAttribute('aria-pressed', s.basis==='Z'); $('bx').setAttribute('aria-pressed', s.basis==='X');
+}
+
+/* ---------- canvas helper ---------- */
+function fit(c){
+  const d = Math.min(2, devicePixelRatio||1), w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== Math.round(w*d) || c.height !== Math.round(h*d)) { c.width = Math.round(w*d); c.height = Math.round(h*d); }
+  const x = c.getContext('2d'); x.setTransform(d,0,0,d,0,0); return [x,w,h];
+}
+
+/* ---------- stage ---------- */
+let parts = [], breakAt = -9, wasEnt = true, clockS = 0;
+function strengths(){
+  return { AD: (s.ch==='AD'||s.ch==='BOTH') ? s.g : 0, PD: (s.ch==='PD'||s.ch==='BOTH') ? s.l : 0, DEP: s.ch==='DEP' ? s.p : 0 };
+}
+function stage(dt){
+  const [x,w,h] = fit($('stage')); clockS += dt; const T = reduce ? 1 : clockS;
+  x.clearRect(0,0,w,h);
+  const R = Math.min(h*0.19, w*0.11), y = h*0.47, ax = Math.max(R+14, w*0.18), bx = w-ax, C = m.C, str = strengths();
+  const noise = Math.max(str.AD, str.PD, str.DEP);
+  if (wasEnt && C===0) breakAt = clockS; wasEnt = C>0;
+  // link
+  const x0 = ax+R*0.95, x1 = bx-R*0.95, minus = s.state.endsWith('-');
+  if (C > 0) {
+    const g = x.createLinearGradient(x0,0,x1,0); g.addColorStop(0,'#A99BFF'); g.addColorStop(0.5,'#FFFFFF'); g.addColorStop(1,'#A99BFF');
+    x.strokeStyle = g;
+    for (let k=0;k<7;k++) {
+      x.globalAlpha = (k < Math.ceil(C*7) ? 0.25+0.6*C : 0.07);
+      x.lineWidth = 0.8+2.8*C;
+      x.beginPath();
+      for (let i=0;i<=90;i++) {
+        const u = i/90, env = Math.sin(Math.PI*u);
+        const wave = Math.sin(u*Math.PI*(2+(k%3))*2 - T*(1.6+k*0.25) + k*0.9 + (minus && k%2 ? Math.PI : 0));
+        const jit = noise * 9 * Math.sin(u*97 + T*13 + k*5) * Math.sin(u*41 - T*9 + k);
+        const px = x0+(x1-x0)*u, py = y + env*(wave*R*0.62*(0.35+0.65*C) + jit);
+        i ? x.lineTo(px,py) : x.moveTo(px,py);
+      }
+      x.stroke();
+    }
+    x.globalAlpha = 1;
+  } else {
+    x.strokeStyle = '#FF6B81'; x.lineWidth = 2; x.setLineDash([3,7]);
+    for (const [from,dir] of [[x0,1],[x1,-1]]) for (let k=-2;k<=2;k++) {
+      x.beginPath(); x.moveTo(from, y+k*6);
+      x.quadraticCurveTo(from+dir*(x1-x0)*0.12, y+k*14, from+dir*(x1-x0)*0.22, y+k*24 + Math.sin(T*2+k)*6); x.stroke();
+    }
+    x.setLineDash([]);
+    const flash = Math.max(0, 1-(clockS-breakAt)/0.9);
+    if (flash>0 && !reduce) { x.strokeStyle='#FF6B81'; x.globalAlpha=flash; x.lineWidth=3; x.beginPath(); x.arc(w/2,y,(1-flash)*w*0.22+8,0,7); x.stroke(); x.globalAlpha=1; }
+  }
+  x.textAlign = 'center';
+  x.font = '700 17px "STIX Two Text", Georgia, serif';
+  x.fillStyle = C>0 ? '#EEF1F8' : '#FF6B81';
+  x.fillText(C>0 ? 'entanglement '+Math.round(C*100)+'%' : 'no entanglement', w/2, h-20);
+  x.fillStyle = '#8590B3'; x.fillText('|'+STATES[s.state]+'⟩ under '+CH[s.ch][0].toLowerCase(), w/2, 28);
+  // noise particles
+  if (!reduce && dt>0) {
+    for (const cx of [ax,bx]) {
+      if (Math.random() < str.AD*0.45) { const a = Math.PI*(0.2+Math.random()*0.6); parts.push({x:cx+Math.cos(a)*R, y:y+Math.sin(a)*R, vx:Math.cos(a)*55, vy:Math.sin(a)*55, life:1, k:'AD'}); }
+      if (Math.random() < str.DEP*0.7) { const a = Math.random()*Math.PI*2, d = R*2.1; parts.push({x:cx+Math.cos(a)*d, y:y+Math.sin(a)*d, vx:-Math.cos(a)*R*1.1, vy:-Math.sin(a)*R*1.1, life:1, k:'DEP'}); }
+    }
+  }
+  parts = parts.filter(q => q.life>0);
+  for (const q of parts) {
+    q.x += q.vx*dt; q.y += q.vy*dt; q.life -= dt*1.05;
+    x.globalAlpha = Math.max(0,q.life); x.strokeStyle = x.fillStyle = q.k==='AD' ? '#F0954A' : '#5B9BFF';
+    if (q.k==='AD') { x.lineWidth=2; x.beginPath(); for (let i=0;i<8;i++){ const f=i/7, ox=-q.vy/55, oy=q.vx/55, o=Math.sin(f*9)*4; const px=q.x+q.vx*f*0.3+ox*o, py=q.y+q.vy*f*0.3+oy*o; i?x.lineTo(px,py):x.moveTo(px,py);} x.stroke(); }
+    else { x.beginPath(); x.arc(q.x,q.y,3,0,7); x.fill(); }
+  }
+  x.globalAlpha = 1;
+  // qubits
+  [[ax,'qubit A'],[bx,'qubit B']].forEach(([cx,name],n) => {
+    const grd = x.createRadialGradient(cx-R*0.35, y-R*0.4, R*0.1, cx, y, R);
+    grd.addColorStop(0,'#3A4678'); grd.addColorStop(1,'#141B35');
+    x.fillStyle = grd; x.beginPath(); x.arc(cx,y,R,0,7); x.fill();
+    x.strokeStyle = '#8590B3'; x.lineWidth = 1.5; x.stroke();
+    x.globalAlpha = 0.45; x.beginPath(); x.ellipse(cx,y,R,R*0.3,0,0,7); x.stroke(); x.globalAlpha = 1;
+    if (str.PD > 0) {
+      x.strokeStyle = '#2FC4AE'; x.lineWidth = 3; x.globalAlpha = 0.35+0.65*str.PD;
+      for (let k=0;k<3;k++) { const a = T*(1.5+k*0.4)*(k%2?-1:1) + k*2.1 + n + str.PD*Math.sin(T*11+k*3)*1.3; x.beginPath(); x.arc(cx,y,R+7+k*5,a,a+0.5+0.5*(1-str.PD)); x.stroke(); }
+      x.globalAlpha = 1;
+    }
+    // random single-qubit outcome cloud (the reduced state), plus its Bloch vector
+    const p0 = (1+m.z)/2;
+    for (let i=0;i<40;i++) {
+      const seed = Math.sin((i+1)*12.9898 + n*7 + Math.floor(T*6 + i*0.17)*3.7)*43758.5453, f = seed-Math.floor(seed);
+      const g2 = Math.sin(seed)*9631.7, f2 = g2-Math.floor(g2);
+      const up = f < p0, rr = R*0.78*Math.sqrt(f2), aa = Math.PI*((f*91)%1);
+      x.fillStyle = 'rgba(238,241,248,0.28)'; x.beginPath(); x.arc(cx+Math.cos(aa)*rr, y+(up?-1:1)*Math.sin(aa)*rr, 1.6, 0, 7); x.fill();
+    }
+    if (Math.abs(m.z) > 0.005) {
+      const ty = y - m.z*R*0.9; x.strokeStyle = x.fillStyle = '#F0954A'; x.lineWidth = 3.5;
+      x.beginPath(); x.moveTo(cx,y); x.lineTo(cx,ty); x.stroke(); x.beginPath(); x.arc(cx,ty,5,0,7); x.fill();
+    }
+    x.fillStyle = '#B4BDD6'; x.font = '500 15px "STIX Two Text", Georgia, serif';
+    x.fillText('|0⟩', cx, y-R-20); x.fillText('|1⟩', cx, y+R+30);
+    x.font = '700 13px Manrope, Arial, sans-serif';
+    x.fillStyle = '#EEF1F8'; x.fillText(name, cx, y+R+52);
+    x.font = '500 12px Manrope, Arial, sans-serif'; x.fillStyle = '#8590B3';
+    x.fillText('reads 0: '+Math.round(p0*100)+'%', cx, y+R+69);
+  });
+}
+
+/* ---------- density matrix ---------- */
+function city(){
+  const [x,w,h] = fit($('city')); x.clearRect(0,0,w,h);
+  const unit = Math.min(w/6.4, h/4.6), cx = w/2, cy = h*0.66, H = h*0.46, ca = Math.cos(s.az), sa = Math.sin(s.az), tilt = 0.5;
+  const P = (u,v,z) => [cx + (u*ca - v*sa)*unit, cy + (u*sa + v*ca)*unit*tilt - z*H];
+  const poly = (pts, fill, stroke) => { x.beginPath(); pts.forEach((q,i)=> i?x.lineTo(q[0],q[1]):x.moveTo(q[0],q[1])); x.closePath(); x.fillStyle = fill; x.fill(); if (stroke) { x.strokeStyle = stroke; x.lineWidth = 1; x.stroke(); } };
+  for (let i=0;i<4;i++) for (let j=0;j<4;j++) poly([P(j-1.95,i-1.95,0),P(j-1.05,i-1.95,0),P(j-1.05,i-1.05,0),P(j-1.95,i-1.05,0)], (i===j?'#222C50':'#1A2240'), '#2A355C');
+  const cells = [];
+  for (let i=0;i<4;i++) for (let j=0;j<4;j++) cells.push({i,j,v:rho[4*i+j], d:(j-1.5)*sa + (i-1.5)*ca});
+  cells.sort((a,b)=>a.d-b.d);
+  const labels = [];
+  for (const c of cells) {
+    if (Math.abs(c.v) < 0.0005) continue;
+    const z = Math.abs(c.v), u0=c.j-1.85, u1=c.j-1.15, v0=c.i-1.85, v1=c.i-1.15;
+    const base = c.v > 0 ? [108,200,255] : [255,125,142];
+    const col = k => 'rgb('+base.map(n=>Math.round(n*k)).join(',')+')';
+    const corners = [[u0,v0],[u1,v0],[u1,v1],[u0,v1]];
+    const faces = [0,1,2,3].map(k => { const a=corners[k], b=corners[(k+1)%4]; return {a,b, d:(a[0]+b[0])/2*sa + (a[1]+b[1])/2*ca, sh: k%2 ? 0.48 : 0.68}; }).sort((p,q)=>p.d-q.d);
+    for (const f of faces) poly([P(f.a[0],f.a[1],0),P(f.b[0],f.b[1],0),P(f.b[0],f.b[1],z),P(f.a[0],f.a[1],z)], col(f.sh));
+    poly(corners.map(q=>P(q[0],q[1],z)), col(1), '#0E1324');
+    labels.push([P((u0+u1)/2,(v0+v1)/2,z), c.v.toFixed(2)]);
+  }
+  x.textAlign = 'center'; x.font = '800 12px Manrope, Arial, sans-serif';
+  for (const [q,txt] of labels) { x.lineWidth = 3; x.strokeStyle = '#151C33'; x.strokeText(txt,q[0],q[1]-6); x.fillStyle = '#EEF1F8'; x.fillText(txt,q[0],q[1]-6); }
+  x.font = '500 13px "STIX Two Text", Georgia, serif'; x.fillStyle = '#B4BDD6';
+  const names = ['|00⟩','|01⟩','|10⟩','|11⟩'], vSide = ca >= 0 ? 2.45 : -2.45, uSide = sa >= 0 ? 2.45 : -2.45;
+  for (let k=0;k<4;k++) { let q = P(k-1.5, vSide, 0); x.fillText(names[k], q[0], q[1]+4); q = P(uSide, k-1.5, 0); x.fillText(names[k], q[0], q[1]+4); }
+}
+
+/* ---------- chart ---------- */
+const PAD = {l:40, r:14, t:14, b:40}, CHt = 300-PAD.t-PAD.b;
+let VW = 520, CW = VW-PAD.l-PAD.r;
+const X = v => PAD.l + v*CW, Y = v => PAD.t + (1-v)*CHt;
+const axisKey = () => s.ch==='AD' || s.ch==='BOTH' ? 'g' : s.ch==='PD' ? 'l' : 'p';
+let hover = null;
+function at(v){ const q = {g:s.g,l:s.l,p:s.p}; q[axisKey()] = v; return QC.metrics(QC.evolve(s.state,s.ch,q.g,q.l,q.p), s.state); }
+let curveKey = '', curve = [];
+function chart(){
+  const k = axisKey(), sym = {g:'γ',l:'λ',p:'p'}[k];
+  VW = $('chart').clientWidth || 520; CW = VW-PAD.l-PAD.r; $('chart').setAttribute('viewBox', '0 0 '+VW+' 300');
+  const key = s.state+s.ch+(s.ch==='BOTH'?s.l.toFixed(3):'');
+  if (key !== curveKey) { curveKey = key; curve = []; for (let i=0;i<=200;i++) curve.push([i/200, at(i/200)]); }
+  $('chartTitle').textContent = s.ch==='BOTH' ? 'Against γ, with λ = '+s.l.toFixed(2) : 'Against noise strength '+sym;
+  let out = '';
+  for (const v of [0,0.25,0.5,0.75,1]) out += `<line x1="${X(0)}" x2="${X(1)}" y1="${Y(v)}" y2="${Y(v)}" stroke="#2A355C"/><text x="${PAD.l-6}" y="${Y(v)+4}" text-anchor="end" fill="#8590B3" font-size="12">${v}</text><text x="${X(v)}" y="${Y(0)+18}" text-anchor="middle" fill="#8590B3" font-size="12">${v}</text>`;
+  out += `<text x="${X(0.5)}" y="296" text-anchor="middle" fill="#8590B3" font-size="12">${sym}</text>`;
+  let thr = null;
+  if (s.ch==='DEP') thr = 1-1/Math.sqrt(3);
+  if (s.ch==='BOTH' && s.state.startsWith('Phi')) { const v = (1-s.l)**2; if (v>0 && v<1) thr = v; }
+  if (thr!==null) out += `<line x1="${X(thr)}" x2="${X(thr)}" y1="${Y(1)}" y2="${Y(0)}" stroke="#FF6B81" stroke-dasharray="5 4"/><text x="${X(thr)+(thr>0.7?-6:6)}" y="${Y(1)+12}" text-anchor="${thr>0.7?'end':'start'}" fill="#EEF1F8" font-size="12">sudden death at ${thr.toFixed(3)}</text>`;
+  for (const [f,col,wd] of [['P','#D55181',2],['F','#C98500',2],['C','#3987E5',3.5]]) out += `<path d="${curve.map(([v,q],i)=>(i?'L':'M')+X(v).toFixed(1)+' '+Y(q[f]).toFixed(1)).join('')}" fill="none" stroke="${col}" stroke-width="${wd}"/>`;
+  const cur = s[k];
+  out += `<line x1="${X(cur)}" x2="${X(cur)}" y1="${Y(1)}" y2="${Y(0)}" stroke="#EEF1F8" stroke-opacity="0.5"/>`;
+  for (const [f,col] of [['P','#D55181'],['F','#C98500'],['C','#3987E5']]) out += `<circle cx="${X(cur)}" cy="${Y(m[f])}" r="5" fill="${col}" stroke="#151C33" stroke-width="2"/>`;
+  if (hover!==null) {
+    const q = at(hover), left = hover > 0.62, bx = X(hover)+(left?-124:10);
+    out += `<line x1="${X(hover)}" x2="${X(hover)}" y1="${Y(1)}" y2="${Y(0)}" stroke="#8590B3" stroke-dasharray="2 3"/><rect x="${bx}" y="${Y(0.45)}" width="114" height="76" rx="8" fill="#1D2542" stroke="#2A355C"/>`;
+    [[sym+' = '+hover.toFixed(3),'#EEF1F8'],['C = '+q.C.toFixed(3),'#EEF1F8'],['F = '+q.F.toFixed(3),'#EEF1F8'],['Purity = '+q.P.toFixed(3),'#EEF1F8']].forEach(([tx,c],i)=> out += `<text x="${bx+10}" y="${Y(0.45)+18+i*17}" fill="${c}" font-size="12">${tx}</text>`);
+  }
+  $('chart').innerHTML = out;
+}
+function chartValue(e){ const r = $('chart').getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX-r.left - PAD.l)/CW)); }
+function setAxis(v){ stop(); t = 0; s[axisKey()] = v; update(); }
+let downC = false;
+$('chart').addEventListener('pointerdown', e => { downC = true; $('chart').setPointerCapture(e.pointerId); setAxis(chartValue(e)); });
+$('chart').addEventListener('pointermove', e => { hover = chartValue(e); if (downC) setAxis(hover); else chart(); });
+$('chart').addEventListener('pointerup', () => downC = false);
+$('chart').addEventListener('pointerleave', () => { hover = null; chart(); });
+$('chart').addEventListener('keydown', e => { if (e.key==='ArrowLeft'||e.key==='ArrowRight') { e.preventDefault(); setAxis(Math.max(0,Math.min(1,s[axisKey()]+(e.key==='ArrowRight'?0.01:-0.01)))); } });
+
+/* ---------- phase map ---------- */
+const VIR = [[68,1,84],[59,82,139],[33,145,140],[94,201,98],[253,231,37]];
+function viridis(v){ const f = Math.min(0.9999, v)*4, i = Math.floor(f), u = f-i; return VIR[i].map((c,k)=>Math.round(c+(VIR[i+1][k]-c)*u)); }
+const mapCache = {};
+function mapImage(state){
+  if (mapCache[state]) return mapCache[state];
+  const N = 81, off = document.createElement('canvas'); off.width = off.height = N;
+  const cx = off.getContext('2d'), img = cx.createImageData(N,N);
+  for (let row=0;row<N;row++) for (let col=0;col<N;col++) {
+    const g = col/(N-1), l = 1-row/(N-1), C = QC.concurrence(QC.evolve(state,'BOTH',g,l,0));
+    const rgb = C===0 ? [140,47,69] : viridis(C); const o = 4*(row*N+col);
+    img.data[o]=rgb[0]; img.data[o+1]=rgb[1]; img.data[o+2]=rgb[2]; img.data[o+3]=255;
+  }
+  cx.putImageData(img,0,0); return mapCache[state] = off;
+}
+const MP = {l:40,b:38,t:8,r:8};
+function map(){
+  const [x,w,h] = fit($('map')); x.clearRect(0,0,w,h);
+  const pw = w-MP.l-MP.r, ph = h-MP.t-MP.b;
+  x.imageSmoothingEnabled = false; x.drawImage(mapImage(s.state), MP.l, MP.t, pw, ph);
+  const px = g => MP.l+g*pw, py = l => MP.t+(1-l)*ph;
+  if (s.state.startsWith('Phi')) { x.strokeStyle='#fff'; x.setLineDash([7,5]); x.lineWidth=2; x.beginPath(); for (let i=0;i<=80;i++){ const l=i/80, g=(1-l)**2; i?x.lineTo(px(g),py(l)):x.moveTo(px(g),py(l)); } x.stroke(); x.setLineDash([]); }
+  x.fillStyle = '#8590B3'; x.font = '500 12px Manrope, Arial, sans-serif'; x.textAlign = 'center';
+  for (const v of [0,0.5,1]) { x.fillText(v, px(v), h-22); x.fillText(v, MP.l-14, py(v)+4); }
+  x.fillText('amplitude damping γ', MP.l+pw/2, h-5);
+  x.save(); x.translate(11, MP.t+ph/2); x.rotate(-Math.PI/2); x.fillText('phase damping λ', 0, 0); x.restore();
+  const g = s.ch==='AD'||s.ch==='BOTH' ? s.g : 0, l = s.ch==='PD'||s.ch==='BOTH' ? s.l : 0;
+  if (s.ch!=='DEP') { x.strokeStyle='#0E1324'; x.lineWidth=5; x.beginPath(); x.arc(px(g),py(l),7,0,7); x.stroke(); x.strokeStyle='#fff'; x.lineWidth=2.5; x.stroke(); }
+}
+function mapPick(e){
+  const r = $('map').getBoundingClientRect();
+  s.g = Math.max(0,Math.min(1,(e.clientX-r.left-MP.l)/(r.width-MP.l-MP.r)));
+  s.l = Math.max(0,Math.min(1,1-(e.clientY-r.top-MP.t)/(r.height-MP.t-MP.b)));
+  s.ch = 'BOTH'; stop(); t = 0; update();
+}
+let downM = false;
+$('map').addEventListener('pointerdown', e => { downM = true; $('map').setPointerCapture(e.pointerId); mapPick(e); });
+$('map').addEventListener('pointermove', e => { if (downM) mapPick(e); });
+$('map').addEventListener('pointerup', () => downM = false);
+$('map').addEventListener('keydown', e => { const d = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]}[e.key]; if (d) { e.preventDefault(); s.ch='BOTH'; s.g=Math.max(0,Math.min(1,s.g+d[0]*0.02)); s.l=Math.max(0,Math.min(1,s.l+d[1]*0.02)); update(); } });
+
+/* ---------- measurement ---------- */
+function probs(){
+  if (s.basis==='Z') return [0,1,2,3].map(i => Math.max(0, rho[5*i]));
+  const sign = (i,k) => { let b = i & k, n = 0; while (b) { n += b&1; b >>= 1; } return n%2 ? -0.5 : 0.5; };
+  return [0,1,2,3].map(i => { let v = 0; for (let a=0;a<4;a++) for (let b=0;b<4;b++) v += sign(i,a)*rho[4*a+b]*sign(i,b); return Math.max(0,v); });
+}
+function sample(){
+  const P = probs(), n = [0,0,0,0];
+  for (let i=0;i<1000;i++) { let u = Math.random(), k = 0; while (k<3 && u > P[k]) { u -= P[k]; k++; } n[k]++; }
+  const names = s.basis==='Z' ? ['00','01','10','11'] : ['++','+−','−+','−−'];
+  $('hist').innerHTML = names.map((nm,i)=>`<div class="bar"><div class="col"><div class="fill" style="height:${n[i]/10}%"></div><div class="th" style="bottom:${P[i]*100}%"></div></div><b>${nm}</b><span class="small">${(n[i]/10).toFixed(1)}%</span></div>`).join('');
+  $('corr').textContent = 'Both qubits gave the same result in '+((n[0]+n[3])/10).toFixed(1)+'% of pairs. 50% means no correlation in this basis.';
+}
+let lastSample = 0, sampleTimer = 0;
+function sampleSoon(){
+  clearTimeout(sampleTimer);
+  const wait = Math.max(0, 220-(performance.now()-lastSample));
+  sampleTimer = setTimeout(() => { lastSample = performance.now(); sample(); }, wait);
+}
+
+/* ---------- city rotation ---------- */
+let drag = null;
+$('city').addEventListener('pointerdown', e => { drag = e.clientX; $('city').setPointerCapture(e.pointerId); });
+$('city').addEventListener('pointermove', e => { if (drag!==null) { s.az += (e.clientX-drag)*0.01; drag = e.clientX; city(); } });
+$('city').addEventListener('pointerup', () => drag = null);
+$('city').addEventListener('keydown', e => { if (e.key==='ArrowLeft'||e.key==='ArrowRight') { e.preventDefault(); s.az += e.key==='ArrowLeft'?-0.12:0.12; city(); } });
+
+/* ---------- loop ---------- */
+function compute(){ rho = QC.evolve(s.state, s.ch, s.g, s.l, s.p); m = QC.metrics(rho, s.state); }
+function update(){ compute(); controls(); readouts(); city(); chart(); map(); sampleSoon(); if (reduce) stage(0); }
+let last = 0;
+function frame(now){
+  const dt = Math.min(0.05, (now-(last||now))/1000); last = now;
+  if (playing) { t += dt*0.22; if (t>=4) { t = 4; stop(); } fromTime(); update(); }
+  if (!reduce) stage(dt);
+  requestAnimationFrame(frame);
+}
+function start(saved){
+  if (saved && saved.s) { s = Object.assign(s, saved.s); t = saved.t || 0; }
+  update(); requestAnimationFrame(frame);
+  addEventListener('resize', () => { update(); });
+  if (document.fonts) document.fonts.ready.then(() => update());
+}
+window.claude?.hot?.snapshot(() => ({s, t}));
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+})();
+</script>
+</body>
+</html>
